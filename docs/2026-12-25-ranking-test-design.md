@@ -1,0 +1,48 @@
+# Can cleaner data and foreign trading predict which Vietnamese stocks beat the others?
+
+Approved by the owner on 2026-12-25. Rules written before any result. Research only: nothing live changes.
+
+## Why
+VN-Chronos failed the chart race. Its training files (6 May 2026) mix stocks with warrants, funds and futures, 543 of 1,501 stocks
+do not move on more than half their days, its smallest price step is 0.73%, and it sees closing prices only. Before paying for a
+GPU, a small model must show that the better data holds something to learn.
+
+## Data
+- Originals in `/root/reports/vn_training_data` stay untouched. New copy: `/root/reports/vn_clean`.
+- Stocks (three-letter codes) whose median traded value over 60 sessions ever reached 5 billion VND a day since 2015.
+  Prices downloaded again from DNSE up to 2026-12-25, adjusted for dividends and splits. VN-Index from DNSE.
+- Foreign trading per stock and day from CafeF, 2018 to 2026, for the months in which a stock is in the group below.
+- A one-day move beyond 16% breaks the exchange limits, so it is a data error or a special day: features and results that
+  cross one are left out and counted.
+
+## Question
+At the last session of each week, for the 100 most traded stocks at that time (at least 5 billion VND a day, 250 sessions of
+history): which will do better than the group's average over 5 sessions (1 week) and 21 sessions (1 month)?
+Buy at the next session's open, sell at the open 5 or 21 sessions later. Foreign trading is used one session late.
+
+## Candidates (settings fixed, no tuning)
+| | Price and volume | plus foreign trading |
+|---|---|---|
+| Ridge on ranks, alpha 100 | A1 | A2 |
+| Boosted trees (200 rounds, rate 0.03, 15 leaves, 500 per leaf, seed 0) | B1 | B2 |
+
+Trees also see the VN-Index trend and volatility. Simple rules to beat: 20-day losers, 12-month winners, calm stocks, stocks
+foreigners sold.
+
+## Steps
+1. For each year 2021 to 2025: train on everything from 2018 whose result ended before that year, predict that year.
+2. Per horizon, pick the candidate, and the simple rule, with the best average weekly rank correlation (IC) over 2021 to 2025.
+3. Run only those two on 2026, once, trained on data up to the end of 2025.
+
+## Pass mark, per horizon, on 2026
+1. IC above zero, with the whole 95% range above zero (weeks drawn in blocks: 5 weeks for 1 week, 8 weeks for 1 month).
+2. IC higher than the simple rule's.
+3. Useful for trading only if the top 10, after 0.394% per round trip on the stocks changed, beats the group's average with the
+   whole 95% range above zero. Reported apart: 1 and 2 without 3 means "a signal, not a trade".
+
+Passing 1 and 2 leads to a proposal for further training of Chronos-2, which needs the owner's own yes. Failing means no GPU.
+
+## Known limits
+- Only stocks listed in May 2026 are known, so companies that disappeared earlier are missing. This flatters every method.
+- 2026 is not untouched: Kronos's own ranking and foreign-trading research looked at parts of it. A pass must be confirmed live.
+- 2026 has about 50 weeks and 11 separate months, so a small real effect can still fail.
