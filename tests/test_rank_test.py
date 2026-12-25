@@ -51,6 +51,32 @@ def test_delisted_stock_comes_from_the_original_file(tmp_path, monkeypatch):
         cd.get_prices("BCG", busy)
 
 
+def test_a_refusal_is_waited_out_once_then_final(monkeypatch):
+    waits, calls = [], []
+    monkeypatch.setattr(cd.time, "sleep", waits.append)
+
+    def refuse(n):
+        def page(*_):
+            calls.append(1)
+            if len(calls) <= n:
+                raise cd.urllib.error.HTTPError("u", 503, "busy", {"Retry-After": "3600"}, None)
+            return [{"x": 1}], 1
+        return page
+
+    monkeypatch.setattr(cd, "flow_page", refuse(1))
+    assert cd.patient_page("ABB", "a", "b", 2) == ([{"x": 1}], 1)
+    assert waits == [3660]
+    calls.clear()
+    monkeypatch.setattr(cd, "flow_page", refuse(2))
+    with pytest.raises(SystemExit):
+        cd.patient_page("ABB", "a", "b", 2)
+
+
+def test_collection_keeps_out_of_the_kronos_evening():
+    at = lambda h: pd.Timestamp(2026, 12, 26, h, tz="Asia/Ho_Chi_Minh")
+    assert [cd.kronos_hours(at(h)) for h in (3, 15, 16, 17, 21, 22)] == [False, False, True, True, True, False]
+
+
 def test_year_ranges_ask_for_us_style_dates():
     assert cd.year_ranges({2024, 2025}, "2025-12-25") == [("01/01/2024", "12/31/2024"), ("01/01/2025", "12/25/2025")]
 

@@ -23,7 +23,7 @@ END = os.environ.get("END_DATE", "2026-12-25")
 MIN_VALUE_BN = 5.0
 TOP = 100
 FLOW_START = 2018
-FLOW_PAUSE = float(os.environ.get("FLOW_PAUSE", "0.6"))
+FLOW_PAUSE = float(os.environ.get("FLOW_PAUSE", "1.5"))
 FLOW_URL = (
     "https://cafef.vn/du-lieu/Ajax/PageNew/DataHistory/GDKhoiNgoai.ashx"
     "?Symbol={}&StartDate={}&EndDate={}&PageIndex={}&PageSize=30"
@@ -150,6 +150,27 @@ def flow_page(code: str, start: str, end: str, page: int) -> tuple[list[dict], i
     return data.get("Data") or [], int(data.get("TotalCount") or 0)
 
 
+def patient_page(code: str, start: str, end: str, page: int) -> tuple[list[dict], int]:
+    """If CafeF says "retry after N seconds", wait that long once. A second refusal ends the run: Kronos needs this site."""
+    for attempt in (1, 2):
+        try:
+            return flow_page(code, start, end, page)
+        except urllib.error.HTTPError as ex:
+            if ex.code not in (403, 429, 503):
+                raise
+            wait = int(ex.headers.get("Retry-After") or 0)
+            if attempt == 2 or ex.code == 403 or not 0 < wait <= 7200:
+                sys.exit(f"[foreign] CafeF refused {code} {start} page {page} ({ex.code}): stopped")
+            print(f"[foreign] CafeF asks to wait {wait} s ({code} {start} page {page})", flush=True)
+            time.sleep(wait + 60)
+    raise AssertionError
+
+
+def kronos_hours(now: pd.Timestamp) -> bool:
+    """Kronos reads CafeF at 17:15 and 21:00 VN."""
+    return 16 <= now.hour < 22
+
+
 def foreign() -> None:
     out = os.path.join(CLEAN_DIR, "foreign")
     os.makedirs(out, exist_ok=True)
@@ -161,15 +182,13 @@ def foreign() -> None:
         path = os.path.join(out, f"{code}-{year}.csv")
         if os.path.exists(path):
             continue
+        if kronos_hours(pd.Timestamp.now(tz="Asia/Ho_Chi_Minh")):
+            sys.exit(f"[foreign] Kronos hours: stopped, {i - 1} of {len(todo)} done; run again after 22:00")
         (start, end), rows, page = year_ranges({year}, END)[0], [], 1
         while True:
             try:
-                got, total = flow_page(code, start, end, page)
+                got, total = patient_page(code, start, end, page)
                 errors = 0
-            except urllib.error.HTTPError as ex:
-                if ex.code in (403, 429, 503):
-                    sys.exit(f"[foreign] CafeF refused ({ex.code}): stopped, {i - 1} of {len(todo)} done")
-                got, total, errors = [], -1, errors + 1
             except (OSError, ValueError):
                 got, total, errors = [], -1, errors + 1
             if errors >= 5:

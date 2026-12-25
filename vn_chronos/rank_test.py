@@ -1,6 +1,7 @@
 """Ranking test: which stocks beat the group? Rules: docs/2026-12-25-ranking-test-design.md
 
     python -m vn_chronos.rank_test select     # 2021-2025, picks one candidate and one simple rule per horizon
+    python -m vn_chronos.rank_test prices     # the same without foreign trading; an early look, decides nothing
     python -m vn_chronos.rank_test final      # 2026, once
 """
 
@@ -187,6 +188,9 @@ def load_panel() -> Panel:
     idx = pd.read_csv(os.path.join(CLEAN_DIR, "VNINDEX.csv.gz"), index_col="day", parse_dates=["day"])["close"].loc["2015-01-01":]
     wide = lambda col: pd.DataFrame({c: d[col] for c, d in px.items()}).reindex(idx.index)
     files = glob.glob(os.path.join(CLEAN_DIR, "foreign", "*.csv"))
+    if not files:
+        empty = pd.DataFrame(np.nan, idx.index, list(px))
+        return Panel(wide("open"), wide("close"), wide("volume"), idx, empty, empty)
     ff = pd.concat([pd.read_csv(f, parse_dates=["day"]).assign(sym=os.path.basename(f).split("-")[0]) for f in files])
     ff = ff.drop_duplicates(["day", "sym"])
     fl = lambda col: ff.pivot(index="day", columns="sym", values=col).reindex(index=idx.index, columns=list(px)).astype(float)
@@ -203,6 +207,8 @@ def main(step: str) -> None:
     for h, block in HORIZONS.items():
         t = table(p, h)
         names = [chosen[str(h)]["candidate"], chosen[str(h)]["rule"]] if chosen else [*CANDIDATES, *RULES]
+        if step == "prices":
+            names = [n for n in names if n[1:] != "2" and n != "foreign_sold"]
         years = [2026] if chosen else YEARS
         r = {}
         for name in names:
@@ -218,12 +224,12 @@ def main(step: str) -> None:
             res[str(h)]["pass"] = {"ic_above_zero": a["ic_range"][0] > 0, "beats_rule": a["ic"] > b["ic"],
                                    "tradeable": a["top10_range"][0] > 0}
         else:
-            res[str(h)]["candidate"] = max(CANDIDATES, key=lambda k: r[k]["ic"])
-            res[str(h)]["rule"] = max(RULES, key=lambda k: r[k]["ic"])
+            res[str(h)]["candidate"] = max((n for n in names if n in CANDIDATES), key=lambda k: r[k]["ic"])
+            res[str(h)]["rule"] = max((n for n in names if n in RULES), key=lambda k: r[k]["ic"])
         print(h, {k: v for k, v in res[str(h)].items() if k != "results"}, flush=True)
     if chosen:
         save_once(fin_path, res)
-    else:
+    elif step == "select":
         with open(sel_path, "w") as f:
             json.dump(res, f, indent=1, default=str)
 
