@@ -1,0 +1,106 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from vn_chronos import clean_data as cd
+from vn_chronos import rank_test as rt
+
+
+def _panel(n=700, k=30, seed=0):
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2020-01-01", periods=n)
+    syms = [f"S{i:02d}" for i in range(k)]
+    close = pd.DataFrame(20 * np.exp(np.cumsum(rng.normal(0, 0.015, (n, k)), axis=0)), days, syms)
+    open_ = close.shift(1).fillna(20.0) * (1 + rng.normal(0, 0.003, (n, k)))
+    vol = pd.DataFrame(rng.uniform(1e6, 2e6, (n, k)), days, syms)
+    net = pd.DataFrame(rng.normal(0, 1e9, (n, k)), days, syms)
+    index = close.mean(axis=1)
+    return rt.Panel(open_, close, vol, index, net, net.cumsum() / 1e12)
+
+
+def test_only_stock_codes_are_kept():
+    codes = ["HPG", "CHPG2518", "41I1G6000", "E1VFVN30", "CII425021", "FUEVFVND", "PC1"]
+    assert [c for c in codes if cd.is_stock(c)] == ["HPG", "PC1"]
+
+
+def test_clean_drops_bad_rows_and_keeps_the_last_copy_of_a_day():
+    raw = pd.DataFrame({
+        "time": ["2026-01-02 02:00", "2026-01-02 09:00", "2026-01-05", "2026-01-06"],
+        "open": [10, 10, 0, 11], "high": 1, "low": 1, "close": [10, 10.5, 0, 11], "volume": [1, 2, 3, 4],
+    })
+    d = cd.clean(raw)
+    assert d.index.strftime("%Y-%m-%d").tolist() == ["2026-01-02", "2026-01-06"]
+    assert d["close"].tolist() == [10.5, 11]
+
+
+def test_year_ranges_ask_for_us_style_dates():
+    assert cd.year_ranges({2024, 2025}, "2025-12-25") == [("01/01/2024", "12/31/2024"), ("01/01/2025", "12/25/2025")]
+
+
+@pytest.mark.parametrize("cut", [400, 555])
+def test_features_never_use_later_days(cut):
+    p = _panel()
+    full = rt.features(p)
+    past = rt.features(p.until(p.close.index[cut]))
+    for name, f in past.items():
+        pd.testing.assert_series_equal(f.iloc[-1], full[name].iloc[cut], check_names=False)
+
+
+def test_foreign_trading_is_one_session_late():
+    p = _panel()
+    q = rt.Panel(p.open, p.close, p.volume, p.index, p.net.copy(), p.own)
+    q.net.iloc[500] = 9e15
+    a, b = rt.features(p)["ff_net5"], rt.features(q)["ff_net5"]
+    pd.testing.assert_series_equal(a.iloc[500], b.iloc[500])
+    assert not a.iloc[501].equals(b.iloc[501])
+
+
+def test_result_is_next_open_to_open_h_sessions_later():
+    p = _panel()
+    y = rt.forward(p, 5)
+    assert y.iloc[100, 3] == pytest.approx(p.open.iloc[106, 3] / p.open.iloc[101, 3] - 1)
+    assert y.iloc[-6:].isna().all().all()
+
+
+def test_impossible_jump_removes_features_and_results_that_cross_it():
+    p = _panel()
+    p.close.iloc[300:, 2] *= 0.5
+    p.open.iloc[301:, 2] *= 0.5
+    y = rt.forward(p, 5)
+    assert np.isnan(y.iloc[295, 2]) and np.isfinite(y.iloc[290, 2]) and np.isfinite(y.iloc[300, 2])
+    f = rt.features(p)["ret20"]
+    assert np.isnan(f.iloc[305, 2]) and np.isfinite(f.iloc[325, 2])
+
+
+def test_training_rows_end_before_the_test_year():
+    p = _panel(900)
+    t = rt.table(p, 21, top=20, min_value=0)
+    train, test = rt.split(t, 2022, 21, p.close.index)
+    pos = p.close.index.get_indexer(train["day"].unique())
+    assert p.close.index[pos.max() + 22] < pd.Timestamp("2022-01-01")
+    assert set(test["day"].dt.year) == {2022}
+
+
+def test_noise_gives_no_signal_and_a_planted_one_is_found():
+    p = _panel(1000, 40)
+    t = rt.table(p, 5, top=40, min_value=0)
+    assert abs(rt.walk(t, "A2", 5, [2022, 2023], p.close.index).mean()) < 0.05
+    t["y"] = t["ff_net20"] * 0.1 + np.random.default_rng(1).normal(0, 0.02, len(t))
+    assert rt.walk(t, "A2", 5, [2022, 2023], p.close.index).mean() > 0.5
+    assert rt.walk(t, "B2", 5, [2022, 2023], p.close.index).mean() > 0.5
+
+
+def test_top_picks_pay_only_for_changes():
+    days = pd.to_datetime(["2026-01-02", "2026-01-09"])
+    t = pd.DataFrame({"day": days.repeat(4), "sym": list("abcd") * 2, "raw": [0.04, 0.02, 0, 0] * 2,
+                      "score": [4, 3, 2, 1, 4, 1, 3, 2]})
+    r = rt.top_minus_group(t, n=2, hold_weeks=1)
+    assert r.iloc[0] == pytest.approx(0.03 - 0.015 - 0.00394)
+    assert r.iloc[1] == pytest.approx(0.02 - 0.015 - 0.00394 / 2)
+
+
+def test_final_run_happens_once(tmp_path):
+    out = tmp_path / "final.json"
+    rt.save_once(out, {"a": 1})
+    with pytest.raises(SystemExit):
+        rt.save_once(out, {"a": 2})

@@ -1,0 +1,182 @@
+"""Clean, current copy of the price data plus foreign trading, for the ranking test. Never writes to the originals.
+
+    python -m vn_chronos.clean_data prices    # DNSE, needs DNSE_API_KEY / DNSE_API_SECRET
+    python -m vn_chronos.clean_data foreign   # CafeF, slow on purpose; stops at the first refusal; safe to run again
+"""
+
+import glob
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+
+RAW_DIR = os.environ.get("RAW_DIR", "/root/reports/vn_training_data")
+CLEAN_DIR = os.environ.get("CLEAN_DIR", "/root/reports/vn_clean")
+END = os.environ.get("END_DATE", "2026-12-25")
+MIN_VALUE_BN = 5.0
+TOP = 100
+FLOW_START = 2018
+FLOW_PAUSE = float(os.environ.get("FLOW_PAUSE", "0.6"))
+FLOW_URL = (
+    "https://cafef.vn/du-lieu/Ajax/PageNew/DataHistory/GDKhoiNgoai.ashx"
+    "?Symbol={}&StartDate={}&EndDate={}&PageIndex={}&PageSize=30"
+)
+
+
+def is_stock(code: str) -> bool:
+    """Warrants, funds and futures have longer codes."""
+    return re.fullmatch(r"[A-Z][A-Z0-9]{2}", code) is not None
+
+
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    d = df.copy()
+    d["day"] = pd.to_datetime(d["time"], errors="coerce", format="mixed").dt.normalize()
+    for c in ("open", "high", "low", "close", "volume"):
+        d[c] = pd.to_numeric(d[c], errors="coerce")
+    d = d.dropna(subset=["day", "open", "close"]).sort_values("time")
+    d = d[(d["close"] > 0) & (d["open"] > 0)].drop_duplicates("day", keep="last")
+    return d.set_index("day")[["open", "high", "low", "close", "volume"]].sort_index()
+
+
+def daily_value_bn(d: pd.DataFrame) -> pd.Series:
+    return (d["close"] * d["volume"] / 1e6).rolling(60, min_periods=50).median()
+
+
+def candidates() -> list[str]:
+    out = []
+    for path in sorted(glob.glob(os.path.join(RAW_DIR, "*.csv.gz"))):
+        code = os.path.basename(path)[: -len(".csv.gz")]
+        if not is_stock(code):
+            continue
+        d = clean(pd.read_csv(path)).loc["2015-01-01":]
+        if len(d) >= 250 and daily_value_bn(d).max() >= MIN_VALUE_BN:
+            out.append(code)
+    return out
+
+
+def fetch_index() -> pd.DataFrame:
+    import requests
+
+    from vn_chronos import fetch_data as fd
+
+    path = "/price/ohlc"
+    query = {"type": "INDEX", "symbol": "VNINDEX", "resolution": "1D", "from": int(pd.Timestamp("2010-01-01").timestamp()),
+             "to": int((pd.Timestamp(END) + pd.Timedelta(days=1)).timestamp())}
+    headers = fd._dnse_headers(os.environ["DNSE_API_KEY"], os.environ["DNSE_API_SECRET"], path)
+    r = requests.get(fd.DNSE_BASE_URL + path, params=query, headers=headers, timeout=30)
+    r.raise_for_status()
+    j = r.json()
+    return pd.DataFrame({"time": pd.to_datetime(j["t"], unit="s"), "open": j["o"], "high": j["h"], "low": j["l"],
+                         "close": j["c"], "volume": j["v"]})
+
+
+def prices() -> None:
+    from vn_chronos import fetch_data as fd
+
+    out = os.path.join(CLEAN_DIR, "prices")
+    os.makedirs(out, exist_ok=True)
+    clean(fetch_index()).to_csv(os.path.join(CLEAN_DIR, "VNINDEX.csv.gz"))
+    codes = candidates()
+    print(f"[clean] {len(codes)} regularly traded stocks", flush=True)
+    failed = {}
+    for i, code in enumerate(codes, 1):
+        path = os.path.join(out, f"{code}.csv.gz")
+        if os.path.exists(path):
+            continue
+        for attempt in range(3):
+            try:
+                clean(fd.fetch_ohlcv_dnse(code, "2010-01-01", END)).to_csv(path)
+                failed.pop(code, None)
+                break
+            except Exception as ex:
+                failed[code] = str(ex)[:120]
+                time.sleep(65 if "429" in str(ex) else 2)
+        if i % 50 == 0:
+            print(f"[clean] {i}/{len(codes)}", flush=True)
+        time.sleep(0.8)
+    with open(os.path.join(CLEAN_DIR, "prices_meta.json"), "w") as f:
+        json.dump({"end": END, "stocks": len(codes), "failed": failed, "at": datetime.now().isoformat()}, f, indent=1)
+    print(f"[clean] prices done, failed: {failed}", flush=True)
+
+
+def load_prices() -> dict[str, pd.DataFrame]:
+    return {
+        os.path.basename(p)[: -len(".csv.gz")]: pd.read_csv(p, index_col="day", parse_dates=["day"])
+        for p in sorted(glob.glob(os.path.join(CLEAN_DIR, "prices", "*.csv.gz")))
+    }
+
+
+def years_needed(prices_by_code: dict[str, pd.DataFrame]) -> dict[str, set[int]]:
+    """Years in which each stock is among the TOP most traded in some week, and the year before if that is early January."""
+    value = pd.DataFrame({c: daily_value_bn(d) for c, d in prices_by_code.items()}).sort_index().loc[str(FLOW_START):]
+    weekly = value.groupby(pd.Grouper(freq="W-FRI")).last().dropna(how="all")
+    member = (weekly.rank(axis=1, ascending=False) <= TOP) & (weekly >= MIN_VALUE_BN)
+    out: dict[str, set[int]] = {}
+    for code in member.columns[member.any()]:
+        days = member.index[member[code]]
+        years = set(days.year) | set((days - pd.Timedelta(days=45)).year)
+        out[code] = {y for y in years if y >= FLOW_START}
+    return out
+
+
+def year_ranges(years: set[int], end: str) -> list[tuple[str, str]]:
+    last = pd.Timestamp(end)
+    return [(f"01/01/{y}", min(pd.Timestamp(y, 12, 31), last).strftime("%m/%d/%Y")) for y in sorted(years)]
+
+
+def flow_page(code: str, start: str, end: str, page: int) -> tuple[list[dict], int]:
+    req = urllib.request.Request(FLOW_URL.format(code, start, end, page), headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.load(r).get("Data") or {}
+    return data.get("Data") or [], int(data.get("TotalCount") or 0)
+
+
+def foreign() -> None:
+    out = os.path.join(CLEAN_DIR, "foreign")
+    os.makedirs(out, exist_ok=True)
+    todo = [(c, y) for c, ys in years_needed(load_prices()).items() for y in ys]
+    todo.sort(key=lambda x: (-x[1], x[0]))
+    print(f"[foreign] {len(todo)} stock-years", flush=True)
+    errors = 0
+    for i, (code, year) in enumerate(todo, 1):
+        path = os.path.join(out, f"{code}-{year}.csv")
+        if os.path.exists(path):
+            continue
+        (start, end), rows, page = year_ranges({year}, END)[0], [], 1
+        while True:
+            try:
+                got, total = flow_page(code, start, end, page)
+                errors = 0
+            except urllib.error.HTTPError as ex:
+                if ex.code in (403, 429, 503):
+                    sys.exit(f"[foreign] CafeF refused ({ex.code}): stopped, {i - 1} of {len(todo)} done")
+                got, total, errors = [], -1, errors + 1
+            except (OSError, ValueError):
+                got, total, errors = [], -1, errors + 1
+            if errors >= 5:
+                sys.exit(f"[foreign] 5 failures in a row: stopped, {i - 1} of {len(todo)} done")
+            time.sleep(FLOW_PAUSE if total >= 0 else 10)
+            if total < 0:
+                continue
+            rows += got
+            if not got or len(rows) >= total:
+                break
+            page += 1
+        d = pd.DataFrame([{"day": datetime.strptime(r["Ngay"], "%d/%m/%Y").date(), "net_val": r.get("GTDGRong"),
+                           "own_pct": r.get("DangSoHuu")} for r in rows if r.get("Ngay")], columns=["day", "net_val", "own_pct"])
+        d.drop_duplicates("day").sort_values("day").to_csv(path + ".tmp", index=False)
+        os.replace(path + ".tmp", path)
+        if i % 100 == 0:
+            print(f"[foreign] {i}/{len(todo)}", flush=True)
+    print("[foreign] done", flush=True)
+
+
+if __name__ == "__main__":
+    {"prices": prices, "foreign": foreign}[sys.argv[1]]()
