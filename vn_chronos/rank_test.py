@@ -25,7 +25,9 @@ COST = 0.00394
 PRICE = ["ret5", "ret20", "ret60", "ret120", "mom12", "vol20", "vol60", "high52", "turn", "illiq", "beta", "size"]
 FOREIGN = ["ff_net5", "ff_net20", "ff_own20"]
 MARKET = ["mkt_ret20", "mkt_ret60", "mkt_vol20"]
-CANDIDATES = {"A1": PRICE, "A2": PRICE + FOREIGN, "B1": PRICE + MARKET, "B2": PRICE + FOREIGN + MARKET}
+CANDIDATES = {"A1": PRICE, "A2": PRICE + FOREIGN, "B1": PRICE + MARKET, "B2": PRICE + FOREIGN + MARKET,
+              "C1": PRICE + MARKET, "C2": PRICE + FOREIGN + MARKET}
+ROUNDS = [25, 50, 100, 200, 400, 800]  # C: the number of rounds is chosen on the last year before the test year
 RULES = {"losers20": ("ret20", -1), "winners12m": ("mom12", 1), "calm": ("vol60", -1), "foreign_sold": ("ff_net20", -1)}
 
 
@@ -112,17 +114,37 @@ def split(t: pd.DataFrame, year: int, h: int, sessions: pd.DatetimeIndex) -> tup
     return train, t[t["day"].dt.year == year]
 
 
+def _target(train: pd.DataFrame) -> np.ndarray:
+    return (train.groupby("day")["y"].rank(pct=True) - 0.5).to_numpy()
+
+
+def _trees(rounds: int, rows: int) -> HistGradientBoostingRegressor:
+    return HistGradientBoostingRegressor(max_iter=rounds, learning_rate=0.03, max_leaf_nodes=15,
+                                         min_samples_leaf=min(500, max(20, rows // 20)), early_stopping=False, random_state=0)
+
+
+def pick_rounds(train: pd.DataFrame, cols: list[str], year: int, h: int, sessions: pd.DatetimeIndex) -> int:
+    fit, check = split(train, year - 1, h, sessions)
+    model = _trees(max(ROUNDS), len(fit)).fit(fit[cols].to_numpy(), _target(fit))
+    ics = {n: weekly_ic(check.assign(score=s)).mean()
+           for n, s in enumerate(model.staged_predict(check[cols].to_numpy()), 1) if n in ROUNDS}
+    return max(ics, key=ics.get)
+
+
 def score(t: pd.DataFrame, name: str, year: int, h: int, sessions: pd.DatetimeIndex) -> pd.DataFrame:
     train, test = split(t, year, h, sessions)
     if name in RULES:
         col, sign = RULES[name]
         return test.assign(score=sign * test[col])
     cols = CANDIDATES[name]
-    target = train.groupby("day")["y"].rank(pct=True) - 0.5
-    model = Ridge(alpha=100) if name[0] == "A" else HistGradientBoostingRegressor(
-        max_iter=200, learning_rate=0.03, max_leaf_nodes=15, min_samples_leaf=min(500, max(20, len(train) // 20)),
-        early_stopping=False, random_state=0)
-    return test.assign(score=model.fit(train[cols].to_numpy(), target.to_numpy()).predict(test[cols].to_numpy()))
+    if name[0] == "A":
+        model = Ridge(alpha=100)
+    else:
+        rounds = 200 if name[0] == "B" else pick_rounds(train, cols, year, h, sessions)
+        if name[0] == "C":
+            print(f"  {h} {name} {year}: {rounds} rounds", flush=True)
+        model = _trees(rounds, len(train))
+    return test.assign(score=model.fit(train[cols].to_numpy(), _target(train)).predict(test[cols].to_numpy()))
 
 
 def weekly_ic(t: pd.DataFrame) -> pd.Series:

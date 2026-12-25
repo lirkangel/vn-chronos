@@ -25,6 +25,9 @@ Buy at the next session's open, sell at the open 5 or 21 sessions later. Foreign
 |---|---|---|
 | Ridge on ranks, alpha 100 | A1 | A2 |
 | Boosted trees (200 rounds, rate 0.03, 15 leaves, 500 per leaf, seed 0) | B1 | B2 |
+| The same trees, 25 to 800 rounds, chosen on the last year before the test year | C1 | C2 |
+
+C1 and C2 were added on 2026-12-25 at the owner's suggestion (more training rounds), before any result existed.
 
 Trees also see the VN-Index trend and volatility. Simple rules to beat: 20-day losers, 12-month winners, calm stocks, stocks
 foreigners sold.

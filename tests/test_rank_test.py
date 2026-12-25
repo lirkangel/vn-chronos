@@ -90,6 +90,19 @@ def test_noise_gives_no_signal_and_a_planted_one_is_found():
     assert rt.walk(t, "B2", 5, [2022, 2023], p.close.index).mean() > 0.5
 
 
+def test_rounds_are_chosen_from_earlier_years_only():
+    p = _panel(1000, 40)
+    t = rt.table(p, 5, top=40, min_value=0)
+    t["y"] = t["ff_net20"] * 0.1 + np.random.default_rng(1).normal(0, 0.02, len(t))
+    before = rt.score(t, "C2", 2023, 5, p.close.index)
+    assert rt.weekly_ic(before).mean() > 0.5
+    train, _ = rt.split(t, 2023, 5, p.close.index)
+    assert rt.pick_rounds(train, rt.CANDIDATES["C2"], 2023, 5, p.close.index) in rt.ROUNDS
+    changed = t.copy()
+    changed.loc[~changed.index.isin(train.index), "y"] = 9.0
+    assert rt.score(changed, "C2", 2023, 5, p.close.index)["score"].tolist() == before["score"].tolist()
+
+
 def test_top_picks_pay_only_for_changes():
     days = pd.to_datetime(["2026-01-02", "2026-01-09"])
     t = pd.DataFrame({"day": days.repeat(4), "sym": list("abcd") * 2, "raw": [0.04, 0.02, 0, 0] * 2,
