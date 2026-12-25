@@ -77,6 +77,16 @@ def fetch_index() -> pd.DataFrame:
                          "close": j["c"], "volume": j["v"]})
 
 
+def get_prices(code: str, fetch) -> tuple[pd.DataFrame, bool]:
+    """DNSE no longer knows delisted stocks. Dropping them would hide the failures, so use the original file."""
+    try:
+        return clean(fetch(code, "2010-01-01", END)), False
+    except RuntimeError as ex:
+        if "invalid symbol" not in str(ex):
+            raise
+        return clean(pd.read_csv(os.path.join(RAW_DIR, f"{code}.csv.gz"))), True
+
+
 def prices() -> None:
     from vn_chronos import fetch_data as fd
 
@@ -85,14 +95,16 @@ def prices() -> None:
     clean(fetch_index()).to_csv(os.path.join(CLEAN_DIR, "VNINDEX.csv.gz"))
     codes = candidates()
     print(f"[clean] {len(codes)} regularly traded stocks", flush=True)
-    failed = {}
+    failed, from_original = {}, []
     for i, code in enumerate(codes, 1):
         path = os.path.join(out, f"{code}.csv.gz")
         if os.path.exists(path):
             continue
         for attempt in range(3):
             try:
-                clean(fd.fetch_ohlcv_dnse(code, "2010-01-01", END)).to_csv(path)
+                d, original = get_prices(code, fd.fetch_ohlcv_dnse)
+                d.to_csv(path)
+                from_original += [code] if original else []
                 failed.pop(code, None)
                 break
             except Exception as ex:
@@ -102,8 +114,8 @@ def prices() -> None:
             print(f"[clean] {i}/{len(codes)}", flush=True)
         time.sleep(0.8)
     with open(os.path.join(CLEAN_DIR, "prices_meta.json"), "w") as f:
-        json.dump({"end": END, "stocks": len(codes), "failed": failed, "at": datetime.now().isoformat()}, f, indent=1)
-    print(f"[clean] prices done, failed: {failed}", flush=True)
+        json.dump({"end": END, "stocks": len(codes), "failed": failed, "from_original": from_original, "at": datetime.now().isoformat()}, f, indent=1)
+    print(f"[clean] prices done, failed: {failed}, from the original files: {from_original}", flush=True)
 
 
 def load_prices() -> dict[str, pd.DataFrame]:

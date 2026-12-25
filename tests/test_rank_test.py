@@ -33,6 +33,24 @@ def test_clean_drops_bad_rows_and_keeps_the_last_copy_of_a_day():
     assert d["close"].tolist() == [10.5, 11]
 
 
+def test_delisted_stock_comes_from_the_original_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cd, "RAW_DIR", str(tmp_path))
+    pd.DataFrame({"time": ["2026-01-02"], "open": [5], "high": [5], "low": [5], "close": [5], "volume": [9]}).to_csv(
+        tmp_path / "BCG.csv.gz", index=False)
+
+    def invalid(*_):
+        raise RuntimeError('DNSE HTTP 400: {"message":"invalid symbol"}')
+
+    d, original = cd.get_prices("BCG", invalid)
+    assert original and d["close"].tolist() == [5]
+
+    def busy(*_):
+        raise RuntimeError("DNSE HTTP 500")
+
+    with pytest.raises(RuntimeError):
+        cd.get_prices("BCG", busy)
+
+
 def test_year_ranges_ask_for_us_style_dates():
     assert cd.year_ranges({2024, 2025}, "2025-12-25") == [("01/01/2024", "12/31/2024"), ("01/01/2025", "12/25/2025")]
 

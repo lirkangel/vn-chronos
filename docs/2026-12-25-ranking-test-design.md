@@ -11,6 +11,7 @@ GPU, a small model must show that the better data holds something to learn.
 - Originals in `/root/reports/vn_training_data` stay untouched. New copy: `/root/reports/vn_clean`.
 - Stocks (three-letter codes) whose median traded value over 60 sessions ever reached 5 billion VND a day since 2015.
   Prices downloaded again from DNSE up to 2026-12-25, adjusted for dividends and splits. VN-Index from DNSE.
+  Eight stocks DNSE no longer lists (such as BCG) come from the original files, so failed companies are not hidden.
 - Foreign trading per stock and day from CafeF, 2018 to 2026, for the months in which a stock is in the group below.
 - A one-day move beyond 16% breaks the exchange limits, so it is a data error or a special day: features and results that
   cross one are left out and counted.
