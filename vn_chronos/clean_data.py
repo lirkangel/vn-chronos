@@ -1,6 +1,7 @@
 """Clean, current copy of the price data plus foreign trading, for the ranking test. Never writes to the originals.
 
     python -m vn_chronos.clean_data prices    # DNSE, needs DNSE_API_KEY / DNSE_API_SECRET
+    python -m vn_chronos.clean_data index     # after prices: fills days DNSE's index history lacks, from CafeF
     python -m vn_chronos.clean_data foreign   # CafeF, slow on purpose; stops at the first refusal; safe to run again
 """
 
@@ -27,6 +28,11 @@ FLOW_PAUSE = float(os.environ.get("FLOW_PAUSE", "1.5"))
 FLOW_URL = (
     "https://cafef.vn/du-lieu/Ajax/PageNew/DataHistory/GDKhoiNgoai.ashx"
     "?Symbol={}&StartDate={}&EndDate={}&PageIndex={}&PageSize=30"
+)
+
+INDEX_URL = (
+    "https://cafef.vn/du-lieu/Ajax/PageNew/DataHistory/PriceHistory.ashx"
+    "?Symbol=VNINDEX&StartDate={}&EndDate={}&PageIndex={}&PageSize=30"
 )
 
 
@@ -75,6 +81,51 @@ def fetch_index() -> pd.DataFrame:
     j = r.json()
     return pd.DataFrame({"time": pd.to_datetime(j["t"], unit="s"), "open": j["o"], "high": j["h"], "low": j["l"],
                          "close": j["c"], "volume": j["v"]})
+
+
+def missing_days(index: pd.DataFrame, prices_by_code: dict[str, pd.DataFrame]) -> pd.DatetimeIndex:
+    """Days when at least half of the usual number of stocks traded but the index has no row."""
+    n = pd.DataFrame({c: d["close"] for c, d in prices_by_code.items()}).loc["2015-01-01":].notna().sum(axis=1)
+    traded = n[n >= n.rolling(21, min_periods=1, center=True).median() / 2].index
+    return traded.difference(index.index)
+
+
+def fill_index(index: pd.DataFrame, other: pd.DataFrame, days: pd.DatetimeIndex) -> pd.DataFrame:
+    """Adds only the missing days. The sources must agree on a typical shared day; a few 2020 rows differ by up to 1.6%."""
+    both = index.index.intersection(other.index)
+    if len(both) and (other.loc[both, "close"] / index.loc[both, "close"] - 1).abs().median() > 0.002:
+        raise ValueError("the two index sources disagree")
+    return pd.concat([index, other.loc[other.index.intersection(days)]]).sort_index()
+
+
+def cafef_index(start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+    rows, page = [], 1
+    while True:
+        url = INDEX_URL.format(f"{start:%m/%d/%Y}", f"{end:%m/%d/%Y}", page)
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as resp:
+            got = (json.load(resp).get("Data") or {}).get("Data") or []
+        rows += got
+        time.sleep(FLOW_PAUSE)
+        if len(got) < 30:
+            break
+        page += 1
+    d = pd.DataFrame([{"day": datetime.strptime(x["Ngay"], "%d/%m/%Y"), "open": x["GiaMoCua"], "high": x["GiaCaoNhat"],
+                       "low": x["GiaThapNhat"], "close": x["GiaDongCua"], "volume": x["KhoiLuongKhopLenh"]} for x in rows])
+    return d.drop_duplicates("day").set_index("day").sort_index() if len(d) else d
+
+
+def index() -> None:
+    """DNSE's index history has holes (33 days, one of them the 6.7% fall of 28 January 2021). CafeF fills them."""
+    path = os.path.join(CLEAN_DIR, "VNINDEX.csv.gz")
+    idx = pd.read_csv(path, index_col="day", parse_dates=["day"])
+    days = missing_days(idx, load_prices())
+    for month in sorted({d.to_period("M") for d in days}):
+        extra = cafef_index(month.start_time - pd.Timedelta(days=7), month.end_time + pd.Timedelta(days=7))
+        if len(extra):
+            idx = fill_index(idx, extra, days)
+    idx.to_csv(path + ".tmp", compression="gzip")
+    os.replace(path + ".tmp", path)
+    print(f"[index] {len(days)} missing, still missing: {[str(d.date()) for d in missing_days(idx, load_prices())]}", flush=True)
 
 
 def get_prices(code: str, fetch) -> tuple[pd.DataFrame, bool]:
@@ -210,4 +261,4 @@ def foreign() -> None:
 
 
 if __name__ == "__main__":
-    {"prices": prices, "foreign": foreign}[sys.argv[1]]()
+    {"prices": prices, "index": index, "foreign": foreign}[sys.argv[1]]()

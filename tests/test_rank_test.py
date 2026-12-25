@@ -23,6 +23,21 @@ def test_only_stock_codes_are_kept():
     assert [c for c in codes if cd.is_stock(c)] == ["HPG", "PC1"]
 
 
+def test_missing_index_days_are_found_from_the_stocks_and_filled():
+    days = pd.bdate_range("2021-01-18", periods=10)
+    px = {c: pd.DataFrame({"close": 10.0}, days) for c in ("AAA", "BBB", "CCC")}
+    px["CCC"] = pd.concat([px["CCC"], pd.DataFrame({"close": 10.0}, [pd.Timestamp("2021-01-30")])])   # one stock on a Saturday
+    full = pd.DataFrame({c: 1000.0 + np.arange(10) for c in ("open", "high", "low", "close", "volume")}, days)
+    index = full.drop(days[4:6])
+    assert list(cd.missing_days(index, px)) == list(days[4:6])
+    assert cd.fill_index(index, full, days[4:6]).equals(full)
+    odd = full.copy()
+    odd.iloc[0] *= 1.02                                     # one bad row is not another index
+    assert len(cd.fill_index(index, odd, days[4:6])) == 10
+    with pytest.raises(ValueError, match="disagree"):
+        cd.fill_index(index, full * 1.05, days[4:6])       # another index, not the same one with gaps
+
+
 def test_clean_drops_bad_rows_and_keeps_the_last_copy_of_a_day():
     raw = pd.DataFrame({
         "time": ["2026-01-02 02:00", "2026-01-02 09:00", "2026-01-05", "2026-01-06"],
