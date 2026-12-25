@@ -16,7 +16,7 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 
-from vn_chronos.clean_data import CLEAN_DIR, MIN_VALUE_BN, TOP, load_prices
+from vn_chronos.clean_data import CLEAN_DIR, MIN_VALUE_BN, TOP, load_prices, years_needed
 
 HORIZONS = {5: 5, 21: 8}  # sessions held: weeks per bootstrap block
 YEARS = [2021, 2022, 2023, 2024, 2025]
@@ -179,8 +179,13 @@ def ci(x: pd.Series, block: int, n: int = 10_000) -> list[float]:
 def save_once(path, data: dict) -> None:
     if os.path.exists(path):
         sys.exit(f"{path} exists: the final test runs once")
+    text = json.dumps(data, indent=1, default=lambda v: v.item())
     with open(path, "w") as f:
-        json.dump(data, f, indent=1)
+        f.write(text)
+
+
+def missing_foreign(need: dict[str, set[int]], folder) -> list[str]:
+    return [f"{c}-{y}" for c, ys in sorted(need.items()) for y in sorted(ys) if not os.path.exists(os.path.join(folder, f"{c}-{y}.csv"))]
 
 
 def load_panel() -> Panel:
@@ -198,6 +203,10 @@ def load_panel() -> Panel:
 
 
 def main(step: str) -> None:
+    if step != "prices":
+        gaps = missing_foreign(years_needed(load_prices()), os.path.join(CLEAN_DIR, "foreign"))
+        if gaps:
+            sys.exit(f"foreign trading is incomplete: {len(gaps)} stock-years missing, such as {gaps[:3]}")
     p = load_panel()
     sel_path, fin_path = os.path.join(CLEAN_DIR, "select.json"), os.path.join(CLEAN_DIR, "final.json")
     res = {}

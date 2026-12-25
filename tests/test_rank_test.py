@@ -158,6 +158,15 @@ def test_top_picks_pay_only_for_changes():
 
 def test_final_run_happens_once(tmp_path):
     out = tmp_path / "final.json"
-    rt.save_once(out, {"a": 1})
+    rt.save_once(out, {"a": np.bool_(True), "b": np.float64(0.5)})
+    assert out.read_text().split() == ["{", '"a":', "true,", '"b":', "0.5", "}"]
     with pytest.raises(SystemExit):
         rt.save_once(out, {"a": 2})
+
+
+def test_choice_needs_the_complete_foreign_data(tmp_path):
+    (tmp_path / "HPG-2024.csv").write_text("day,net_val,own_pct\n")
+    need = {"HPG": {2024, 2025}}
+    assert rt.missing_foreign(need, tmp_path) == ["HPG-2025"]
+    (tmp_path / "HPG-2025.csv").write_text("day,net_val,own_pct\n")
+    assert rt.missing_foreign(need, tmp_path) == []
