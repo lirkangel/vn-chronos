@@ -95,7 +95,7 @@ def fill_index(index: pd.DataFrame, other: pd.DataFrame, days: pd.DatetimeIndex)
     both = index.index.intersection(other.index)
     if len(both) and (other.loc[both, "close"] / index.loc[both, "close"] - 1).abs().median() > 0.002:
         raise ValueError("the two index sources disagree")
-    return pd.concat([index, other.loc[other.index.intersection(days)]]).sort_index()
+    return pd.concat([index, other.loc[other.index.intersection(days).difference(index.index)]]).sort_index()
 
 
 def cafef_index(start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:

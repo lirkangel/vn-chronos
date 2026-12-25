@@ -31,6 +31,7 @@ def test_missing_index_days_are_found_from_the_stocks_and_filled():
     index = full.drop(days[4:6])
     assert list(cd.missing_days(index, px)) == list(days[4:6])
     assert cd.fill_index(index, full, days[4:6]).equals(full)
+    assert cd.fill_index(cd.fill_index(index, full, days[4:6]), full, days[4:6]).equals(full)     # months overlap
     odd = full.copy()
     odd.iloc[0] *= 1.02                                     # one bad row is not another index
     assert len(cd.fill_index(index, odd, days[4:6])) == 10
