@@ -35,3 +35,19 @@ price test, are the real checks.
 - In practice the LLM first added 14 false alarms in 150 and no big story the rules had missed. It may now call a story big only for events the word
   rules do not cover, and only if the headline shows the deed. The result will also show the word rules alone, to see whether the LLM earns its place.
 - Seeds: A 2026, B 2027. Headlines come from what the archive holds now (November 2021 on); it lacks January to October 2021.
+
+## Result, scored once on 2026-12-26: FAILED
+
+Group A: 300 headlines, 27 big, 185 unimportant, 88 borderline. All 220 LLM questions answered.
+
+| | Needed | Word rules + LLM | Word rules alone |
+|---|---|---:|---:|
+| Unimportant rated 2 or 3 | at most 11 of 185 | 5 | 3 |
+| Big stories found | at least 23 of 27 | **14, fail** | 10 |
+| Direction right on those found | at least 90% | 14 of 14 | 10 of 10 |
+| B: big stories dropped by the net | 0 of 400 | 0 | 0 |
+
+- The LLM added 4 big stories and 2 false alarms. Without the limits put on it, it would have called 7 big and 25 unimportant ones big.
+- Practice had shown 16 of 17. The rules were fitted to headlines already read; new wording got past them (attacks on Saudi oil sites, credit room for
+  banks, savings rates going up or down, a 50% US tariff on Brazil).
+- The 300 are now practice. Do not tune on them and quote the result as evidence.
