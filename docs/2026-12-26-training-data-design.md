@@ -1,0 +1,54 @@
+# Which data is good enough to train on, and how much weight does each kind deserve?
+
+Asked by the owner on 2026-12-26: check every dataset, set criteria, add data per stock, weigh it, and prepare training data for the local LLM.
+Written while the extra data was still being collected, before any result. Research only: nothing live changes.
+
+## Criteria: a dataset must pass all of 1 to 5 before it may be used for training
+1. **Correct.** Agrees with a second source or with itself. At most 0.5% of rows impossible, and those become missing.
+2. **Known at the time.** Every value has the day it became public, or a safe delay is added.
+3. **Enough.** A value for at least 80% of the stock-weeks of 2018-2025.
+4. **Different between stocks.** On a normal day at least 20 different values among 100 stocks. A number that is the same for all cannot rank stocks.
+5. **Alive.** Still updated, so that a trained model could use it.
+6. **Useful** (decides its weight, not whether it is kept): see the test below.
+
+## Data, one row per stock and week
+The 100 most traded stocks of each week since 2018 (258 stocks in all). Result: the return over the next 21 sessions (1 month), and 5 sessions, against
+the average of the group, bought at the next open. Everything as in `2026-12-25-ranking-test-design.md`.
+
+| Kind | Source | Known from | Values (expected effect fixed now) |
+|---|---|---|---|
+| price | DNSE, adjusted | same evening | the 12 of the ranking test |
+| foreign | CafeF | one session late | the 3 of the ranking test |
+| results | CafeF, quarterly | 45 days after the quarter ends | profit of 4 quarters / own capital (+); profit against the same quarter a year before / own capital (+) |
+| insiders | CafeF | day after publication | shares insiders bought minus sold in 90 days / daily volume (+); plans to sell minus plans to buy in 30 days / daily volume (-) |
+| orders | CafeF | one session late | wanted buying minus selling volume, share, 5 and 20 sessions (+); size of an average buy order against a sell order, 20 sessions (+) |
+| news | CafeF per stock | articles up to the origin day | articles in 7 days against the stock's own year (no sign expected) |
+| own trading of brokers | CafeF | one session late | only from 31 December 2025: fails criterion 3, recorded for later |
+
+CafeF's "total assets" is wrong for HPG (smaller than its own capital), so it is not used.
+
+## Test of usefulness (once, on 2021-2025)
+For each kind except price: ridge (alpha 100) on ranks with price alone, and with price plus that kind; trained each year on the years before it. Gain =
+difference of the weekly rank correlation (IC), paired by week. **Pass:** gain above 0 with its whole range above 0. Five kinds and two horizons are ten tries,
+so the range is 99.5%, not 95%. 2026 has been used once already; it is reported, but decides nothing. A pass leads to a live background trial.
+
+## Weights
+- **Rows.** Each week counts the same, whatever the number of stocks. No row appears twice. No extra weight for recent years: that would be one more thing to tune.
+- **Kinds of data.** The ridge learns one weight per value for all stocks.
+- **Per stock.** 258 separate sets of weights would mostly be noise. So first: do stocks differ more than chance? For each value, compare the spread between
+  stocks of its correlation with the result to the spread after shuffling the results in time (blocks of 26 weeks). Only a value whose spread is above 99% of the shuffles gets a weight per
+  stock, pulled towards the common weight in proportion to the noise.
+
+## Training file for the local LLM
+One JSON line per stock and week: a question in plain words (each value as very low / low / middle / high / very high within the group, and up to 5 headlines of the last
+14 days), and the answer `better`, `middle` or `worse`: the third of the group in which the stock ended after 21 sessions.
+- Training 2018 to 2024, check 2025, final 2026. Rows whose result reaches into the next part are dropped.
+- No date in the question. A model may remember old news and prices, so only weeks after its training ended can count as evidence.
+- Only kinds that pass criteria 1 to 5. The file notes which kinds passed the usefulness test.
+- Each line has its weight.
+
+**Training itself needs a GPU, which is not approved.** It makes sense only if a small model shows on this same data that there is something to learn.
+
+## Known limits
+- Quarterly results are today's version; later corrections by the company are not visible.
+- Companies that left the exchange before May 2026 are mostly missing, which flatters every method.
