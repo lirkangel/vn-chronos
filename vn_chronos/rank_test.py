@@ -16,7 +16,7 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 
-from vn_chronos.clean_data import CLEAN_DIR, MIN_VALUE_BN, TOP, load_prices, years_needed
+from vn_chronos.clean_data import CLEAN_DIR, MIN_VALUE_BN, TOP, load_prices, valid_own, years_needed
 
 HORIZONS = {5: 5, 21: 8}  # sessions held: weeks per bootstrap block
 YEARS = [2021, 2022, 2023, 2024, 2025]
@@ -198,6 +198,7 @@ def load_panel() -> Panel:
         return Panel(wide("open"), wide("close"), wide("volume"), idx, empty, empty)
     ff = pd.concat([pd.read_csv(f, parse_dates=["day"]).assign(sym=os.path.basename(f).split("-")[0]) for f in files])
     ff = ff.drop_duplicates(["day", "sym"])
+    ff["own_pct"] = valid_own(ff["own_pct"])
     fl = lambda col: ff.pivot(index="day", columns="sym", values=col).reindex(index=idx.index, columns=list(px)).astype(float)
     return Panel(wide("open"), wide("close"), wide("volume"), idx, fl("net_val"), fl("own_pct"))
 

@@ -3,6 +3,8 @@
     python -m vn_chronos.clean_data prices    # DNSE, needs DNSE_API_KEY / DNSE_API_SECRET
     python -m vn_chronos.clean_data index     # after prices: fills days DNSE's index history lacks, from CafeF
     python -m vn_chronos.clean_data foreign   # CafeF, slow on purpose; stops at the first refusal; safe to run again
+    python -m vn_chronos.clean_data refresh   # DNSE: downloads again the stocks that stop before the index does
+    python -m vn_chronos.clean_data check     # lists faults, exit code 1 if there are any
 """
 
 import glob
@@ -41,6 +43,14 @@ def is_stock(code: str) -> bool:
     return re.fullmatch(r"[A-Z][A-Z0-9]{2}", code) is not None
 
 
+def enclose(d: pd.DataFrame) -> pd.DataFrame:
+    """High and low must enclose open and close. A low of 0 is a missing value."""
+    d = d.copy()
+    d["high"] = d[["open", "high", "low", "close"]].max(axis=1)
+    d["low"] = d[["open", "high", "low", "close"]].where(lambda x: x > 0).min(axis=1)
+    return d
+
+
 def clean(df: pd.DataFrame) -> pd.DataFrame:
     d = df.copy()
     d["day"] = pd.to_datetime(d["time"], errors="coerce", format="mixed").dt.normalize()
@@ -48,7 +58,7 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
         d[c] = pd.to_numeric(d[c], errors="coerce")
     d = d.dropna(subset=["day", "open", "close"]).sort_values("time")
     d = d[(d["close"] > 0) & (d["open"] > 0)].drop_duplicates("day", keep="last")
-    return d.set_index("day")[["open", "high", "low", "close", "volume"]].sort_index()
+    return enclose(d.set_index("day")[["open", "high", "low", "close", "volume"]].sort_index())
 
 
 def daily_value_bn(d: pd.DataFrame) -> pd.Series:
@@ -176,6 +186,65 @@ def load_prices() -> dict[str, pd.DataFrame]:
     }
 
 
+def stale(prices_by_code: dict[str, pd.DataFrame], days: pd.DatetimeIndex) -> list[str]:
+    """Stocks that stop before the index does, unless they stopped over 30 days earlier (delisted or suspended)."""
+    end = days[-1]
+    return [c for c, d in prices_by_code.items() if end - pd.Timedelta(days=30) <= d.index[-1] < end]
+
+
+def refresh(fetch, pause: float = 0.8) -> dict[str, list[str]]:
+    """The whole file is replaced, because dividends change older prices too."""
+    days = pd.read_csv(os.path.join(CLEAN_DIR, "VNINDEX.csv.gz"), index_col="day", parse_dates=["day"]).index
+    px = load_prices()
+    new = {c: enclose(d) for c, d in px.items() if not enclose(d).equals(d)}
+    done: dict[str, list[str]] = {"updated": [], "still_behind": []}
+    for code in stale(px, days):
+        got = clean(fetch(code, "2010-01-01", str(days[-1].date())))
+        better = len(got) >= len(px[code]) and got.index[-1] > px[code].index[-1]
+        if better:
+            new[code] = got
+        done["updated" if better else "still_behind"].append(code)
+        time.sleep(pause)
+    for code, d in new.items():
+        path = os.path.join(CLEAN_DIR, "prices", f"{code}.csv.gz")
+        d.to_csv(path + ".tmp", compression="gzip")
+        os.replace(path + ".tmp", path)
+    return done
+
+
+def active_but_behind(prices_by_code: dict[str, pd.DataFrame], days: pd.DatetimeIndex, halt: int = 3) -> list[str]:
+    """Late stocks that traded on nearly every one of 60 sessions and have been gone longer than a short halt."""
+    out = []
+    for c in stale(prices_by_code, days):
+        last = prices_by_code[c].index[-1]
+        before = days[days <= last][-60:]
+        if (days > last).sum() > halt and before.isin(prices_by_code[c].index).mean() >= 0.9:
+            out.append(c)
+    return out
+
+
+def problems(prices_by_code: dict[str, pd.DataFrame], index: pd.DataFrame) -> dict[str, list[str]]:
+    found = {
+        "index days missing": [str(d.date()) for d in missing_days(index, prices_by_code)],
+        "active but behind": active_but_behind(prices_by_code, index.index),
+        "high or low impossible": [c for c, d in prices_by_code.items() if not np.allclose(enclose(d), d)],
+        "same day twice": [c for c, d in prices_by_code.items() if d.index.has_duplicates],
+    }
+    return {k: v for k, v in found.items() if v}
+
+
+def check() -> None:
+    index = pd.read_csv(os.path.join(CLEAN_DIR, "VNINDEX.csv.gz"), index_col="day", parse_dates=["day"])
+    found = problems(load_prices(), index)
+    print(json.dumps(found, indent=1) if found else f"[check] no faults, data up to {index.index[-1].date()}", flush=True)
+    sys.exit(1 if found else 0)
+
+
+def valid_own(own: pd.Series) -> pd.Series:
+    """CafeF sometimes gives a foreign ownership below 0% or above 100%."""
+    return own.where(own.between(0, 100))
+
+
 def years_needed(prices_by_code: dict[str, pd.DataFrame]) -> dict[str, set[int]]:
     """Years in which each stock is among the TOP most traded in some week, and the year before if that is early January."""
     value = pd.DataFrame({c: daily_value_bn(d) for c, d in prices_by_code.items()}).sort_index().loc[str(FLOW_START):]
@@ -261,4 +330,9 @@ def foreign() -> None:
 
 
 if __name__ == "__main__":
-    {"prices": prices, "index": index, "foreign": foreign}[sys.argv[1]]()
+    if sys.argv[1] == "refresh":
+        from vn_chronos.fetch_data import fetch_ohlcv_dnse
+
+        print(json.dumps(refresh(fetch_ohlcv_dnse)), flush=True)
+    else:
+        {"prices": prices, "index": index, "foreign": foreign, "check": check}[sys.argv[1]]()
