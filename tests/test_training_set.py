@@ -56,3 +56,9 @@ def test_parts_do_not_share_results():
     sessions = pd.bdate_range("2024-10-01", "2026-06-30")
     part = ts.part_of(pd.Series(pd.to_datetime(["2024-11-15", "2024-12-20", "2025-06-06", "2025-12-19", "2026-03-06"])), sessions, 21)
     assert part.tolist() == ["train", "gap", "check", "gap", "final"]
+
+
+def test_headlines_hide_the_stock_and_the_year():
+    assert ts.masked("HPG: Hòa Phát lãi quý 3/2024, cổ phiếu hpg tăng", "HPG") == "this stock: Hòa Phát lãi quý 3/this year, cổ phiếu this stock tăng"
+    assert ts.masked("Kế hoạch 2025 và 12.024 tỷ, THPG", "HPG", 2024) == "Kế hoạch next year và 12.024 tỷ, THPG"
+    assert ts.masked("Lãi 2022 so với 2023, mục tiêu 2030", "HPG", 2024) == "Lãi an earlier year so với last year, mục tiêu a later year"

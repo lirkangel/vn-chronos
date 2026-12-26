@@ -43,11 +43,19 @@ so the range is 99.5%, not 95%. 2026 has been used once already; it is reported,
 One JSON line per stock and week: a question in plain words (each value as very low / low / middle / high / very high within the group, and up to 5 headlines of the last
 14 days), and the answer `better`, `middle` or `worse`: the third of the group in which the stock ended after 21 sessions.
 - Training 2018 to 2024, check 2025, final 2026. Rows whose result reaches into the next part are dropped.
+- Headlines: the stock code and years are replaced ("this stock", "last year"). Company names stay, so a model can still recognise some companies.
 - No date in the question. A model may remember old news and prices, so only weeks after its training ended can count as evidence.
 - Only kinds that pass criteria 1 to 5. The file notes which kinds passed the usefulness test.
 - Each line has its weight.
 
 **Training itself needs a GPU, which is not approved.** It makes sense only if a small model shows on this same data that there is something to learn.
+
+## Training and grading the LLM (`vn_chronos/llm_train.py`)
+- LoRA adapter, r 16, alpha 32, all linear layers, 4-bit base model, 2 rounds, rate 1e-4, 16 lines at a time. One attempt with these values, no search.
+- The loss covers only the answer, multiplied by the weight of the line. Score of a stock = how much more likely the model finds "better" than "worse".
+- **Pass:** on the 2025 weeks after the last day the model can have read about, its weekly IC is above that of a ridge trained on the same rows, with the whole
+  95% range of the difference above 0. If fewer than 26 such weeks exist, there is no verdict on 2025 and the 2026 file is used instead, once.
+- Tested on a tiny random model on the processor. NOT tested: the 4-bit loading on a GPU, and moving the result into Ollama.
 
 ## Known limits
 - Quarterly results are today's version; later corrections by the company are not visible.

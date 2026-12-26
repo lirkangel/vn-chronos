@@ -8,6 +8,7 @@
 import gzip
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -105,6 +106,18 @@ def part_of(day: pd.Series, sessions: pd.DatetimeIndex, h: int) -> pd.Series:
     return pd.Series([name(d) if name(d) == name(e) else "gap" for d, e in zip(day, end)], day.index)
 
 
+def masked(title: str, code: str, year: int = 2024) -> str:
+    """A model must not recognise the stock or the year and answer from memory."""
+    names = {-1: "last year", 0: "this year", 1: "next year"}
+
+    def when(m: re.Match) -> str:
+        gap = int(m[0]) - year
+        return names.get(gap, "an earlier year" if gap < 0 else "a later year")
+
+    title = re.sub(rf"(?<!\w){code}(?!\w)", "this stock", title, flags=re.IGNORECASE)
+    return re.sub(r"(?<![\d.,])20[0-3]\d(?![\d]|[.,]\d)", when, title)
+
+
 def questions(t: pd.DataFrame, news: dict[str, list[dict]], cols: list[str]) -> list[dict]:
     third = t.groupby("day")["y"].rank(pct=True, method="first")
     out = []
@@ -112,7 +125,7 @@ def questions(t: pd.DataFrame, news: dict[str, list[dict]], cols: list[str]) -> 
         facts = [f"- {NAMES[c]}: {WORDS[min(4, int((r[c] + 0.5) * 5 - 1e-9))]}" for c in cols if pd.notna(r[c])]
         first, last = str((r["day"] - pd.Timedelta(days=13)).date()), str(r["day"].date())
         seen = sorted((a for a in news.get(r["sym"], []) if first <= a["at"][:10] <= last), key=lambda a: a["at"], reverse=True)[:5]
-        heads = [f"- {a['t']}" for a in seen] or ["- none"]
+        heads = [f"- {masked(a['t'] or '', r['sym'], r['day'].year)}" for a in seen] or ["- none"]
         q = "\n".join(["A Vietnamese stock compared with the 100 most traded ones:", *facts, "News of the last two weeks:", *heads,
                        "Over the next month, will it do better, middle or worse than the others?"])
         out.append({"sym": r["sym"], "day": last, "weight": round(float(r["w"]), 4), "question": q,
