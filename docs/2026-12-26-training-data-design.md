@@ -52,3 +52,9 @@ One JSON line per stock and week: a question in plain words (each value as very 
 ## Known limits
 - Quarterly results are today's version; later corrections by the company are not visible.
 - Companies that left the exchange before May 2026 are mostly missing, which flatters every method.
+
+## State of the existing data (2026-12-26)
+- Prices: 7,550 rows had a high below, or a low above, the open or close; repaired from the open and close. Backup `prices.before-2026-12-26-refresh.tgz`.
+- Foreign ownership outside 0-100% (518 rows) is treated as missing.
+- Hanoi stocks have no trades on 24 and 25 December: they move to HOSE and trade there from 28 December, with a 7% daily limit. Run `clean_data refresh` after that.
+- Criteria on real data: price and foreign pass 1 to 5. The other kinds are still being collected.
