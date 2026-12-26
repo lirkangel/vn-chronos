@@ -42,8 +42,9 @@ RULES = [(e, re.compile(p)) for e, p in [
     ("us_tariff_eased", rf"{_US}.*(hoãn|miễn|giảm|hạ|dỡ|hủy|bỏ|tạm dừng).{{0,15}}thuế.*{_WIDE}"),
     ("us_trade_deal", r"(ký|đạt|hoàn tất|thống nhất).*(hiệp định|thỏa thuận).*(thương mại|thuế).*(việt nam.*mỹ|mỹ.*việt nam|việt - mỹ)"
                       r"|(việt nam.*mỹ|mỹ.*việt nam|việt - mỹ).*(ký|đạt|hoàn tất|thống nhất).*(hiệp định|thỏa thuận).*(thương mại|thuế)"),
-    ("oil_war_eases", rf"^(?!.*(bác|vi phạm|nếu|mâu thuẫn|bất đồng|khác biệt|đề nghị|cơ hội|còn|muốn|chưa|từ chối|khả năng|thúc đẩy)).*"
+    ("oil_war_eases", rf"^(?!.*(bác|vi phạm|nếu|mâu thuẫn|bất đồng|khác biệt|đề nghị|cơ hội|còn|muốn|chưa|không|từ chối|khả năng|thúc đẩy|điều kiện)).*"
                       rf"(iran.*(ký|đạt|đồng ý|nhất trí).*{_DEAL}|(ký|đạt|đồng ý|nhất trí).*{_DEAL}.*iran|iran.*{_DEAL}.*được ký|iran.*mở (lại|cửa).*hormuz)"),
+    ("oil_ceasefire_refused", r"(iran|trump|mỹ|tehran).*\b(bác|từ chối|không muốn)\b.*(ngừng bắn|hòa bình)"),
     ("oil_war_worse", r"^(?!.*\b(nga|ukraine|venezuela|nếu|dọa|phủ nhận|cảnh báo|có thể|bác|gọi|mục tiêu|thông điệp|lý do|thảo luận|khả năng)\b).*"
                       r"((đóng|phong tỏa).{0,12}hormuz|(tấn công|nã đạn|bắn|không kích).*(tàu (chở )?dầu|(cơ sở|nhà máy lọc|mỏ|kho|cảng) dầu)"
                       r"|(tàu (chở )?dầu|(cơ sở|nhà máy lọc|mỏ|kho|cảng) dầu).*(bị tấn công|trúng)|dừng khai thác dầu)"),
@@ -53,7 +54,7 @@ RULES = [(e, re.compile(p)) for e, p in [
     ("us_rates_or_inflation_down", rf"^fed (tiếp tục |lại |lần đầu )?(giảm|hạ|cắt) lãi suất|lạm phát (của )?mỹ.*({_DOWN[1:-1]}|hạ nhiệt)"),
     ("world_stocks_crash", r"(chứng khoán|cổ phiếu|phố wall).*(mỹ|châu á|toàn cầu|thế giới|phố wall).*(lao dốc|bán tháo|giảm mạnh|đỏ lửa|sụp đổ|mất \d)"
                            r"|phố wall.*(lao dốc|bán tháo|giảm mạnh|đỏ lửa|mất \d)"),
-    ("vn_rates_up", rf"({_BANKS}).*(tăng|nâng).{{0,12}}lãi suất|(trần|liên ngân hàng|điều hành).{{0,25}}(tăng|nâng|lên)"),
+    ("vn_rates_up", rf"({_BANKS}).*(tăng|nâng).{{0,12}}lãi suất|(trần|liên ngân hàng|điều hành).{{0,25}}(tăng|nâng|lên)|(tăng|nâng).{{0,6}}trần lãi suất"),
     ("vn_rates_down", rf"({_BANKS}).*(giảm|hạ).{{0,12}}lãi suất|(giảm|hạ).{{0,12}}lãi suất điều hành|(trần lãi suất|liên ngân hàng|điều hành).{{0,25}}(giảm|xuống)"),
     ("usd_up", rf"(giá usd|tỷ giá|đồng bạc xanh).*({_UP[1:-1]}|kịch trần|kỷ lục)"),
     ("usd_down", rf"(giá usd|tỷ giá|đồng bạc xanh).*{_DOWN}"),
@@ -72,6 +73,7 @@ _ABROAD = re.compile(r"trung quốc|nhật|hàn quốc|thái lan|châu âu|ấn 
 _PRODUCT = re.compile(r"\btấn\b|thịt|cà phê|dược|thuốc|chip|ôtô|xe tải|phim|đồng nhập|gỗ|nội thất|trái cây|smartphone|rượu")  # a tariff on one product
 _NOT = re.compile(r"(chưa|không) (được|bị|phải|còn|áp|giảm|tăng)")
 _MAIN = re.compile(r"\s(khi|vì|sau|trước|trong khi|do|nhờ)\s.*")  # what follows is the reason or the background
+_DEED = re.compile(r"đóng|chặn|bắt giữ|đánh trúng|bị tấn công|không kích|tập kích|dừng|ngừng|mở lại|ký|đạt")
 _PLANNED = re.compile(r"\bsắp\b|\bphải\b|cam kết|nguy cơ|(?<!mất )khả năng|\bsẽ\b|đề xuất|muốn|cân nhắc|có thể|dọa|xem xét|kế hoạch|\btính\b|dự kiến")
 _STRONG = re.compile(r"mạnh|vọt|kịch trần|lao dốc|kỷ lục|đỉnh|(cao|thấp) nhất.{0,8}(tháng|năm|lịch sử)|vượt \d+ usd|\d+([.,]\d+)?%")
 _GRADED = ("oil_price_", "usd_")       # daily prices: only a large move or a long extreme is big
@@ -81,7 +83,7 @@ _RHETORIC = re.compile(r"cảnh báo|phủ nhận|tuyên bố|dọa|chỉ trích
 EVENTS = {
     "us_tariff_new": (3, -1, "trade_tariff"), "us_tariff_eased": (3, 1, "trade_tariff"), "us_tariff_other": (1, -1, "trade_tariff"),
     "us_tariff_product": (2, -1, "trade_tariff"), "us_trade_deal": (3, 1, "trade_tariff"), "other_trade_deal": (1, 1, "trade_tariff"),
-    "oil_war_worse": (2, -1, "war_oil"), "oil_war_eases": (3, 1, "war_oil"), "oil_price_up": (2, -1, "war_oil"), "oil_price_down": (2, 1, "war_oil"),
+    "oil_war_worse": (2, -1, "war_oil"), "oil_ceasefire_refused": (2, -1, "war_oil"), "oil_war_eases": (3, 1, "war_oil"), "oil_price_up": (2, -1, "war_oil"), "oil_price_down": (2, 1, "war_oil"),
     "us_rates_or_inflation_up": (2, -1, "us_rates_world"), "us_rates_or_inflation_down": (2, 1, "us_rates_world"),
     "world_stocks_crash": (2, -1, "us_rates_world"), "vn_rates_up": (2, -1, "vn_rates_credit"), "vn_rates_down": (2, 1, "vn_rates_credit"),
     "usd_up": (2, -1, "vn_rates_credit"), "usd_down": (2, 1, "vn_rates_credit"), "money_added": (2, 1, "vn_rates_credit"),
@@ -109,13 +111,17 @@ def rule(title: str) -> tuple[str, str, str] | None:
     t = _MAIN.sub("", title.lower())
     if _NOT.search(t):
         return None
-    hits = [e for e, p in RULES if p.search(t) and not (e.startswith("vn_") and _ABROAD.search(t))]
+    if ", " in t and "giá xăng" not in t and re.search(r"giá|dầu|chứng khoán|usd", t):  # "oil up, gold down": each half has its own direction
+        hits = [e for e, p in RULES if e.startswith((*_GRADED, "world_stocks")) and any(p.search(x) for x in t.split(", "))]
+    else:
+        hits = []
+    hits = hits or [e for e, p in RULES if p.search(t) and not (e.startswith("vn_") and _ABROAD.search(t))]
     if not hits or len({EVENTS[e][1] for e in hits}) > 1:
         return None
     event = hits[0]
     small = event.startswith(_GRADED) and (not _STRONG.search(t) or "xăng" in t)
     small |= event.startswith(("vn_rates", "usd_")) and bool(_BANK_ALONE.search(t)) and not _SAVINGS.search(t)
-    return event, "planned" if _PLANNED.search(t) else "happened", "small" if small else "big"
+    return event, "planned" if _PLANNED.search(t) and event != "oil_ceasefire_refused" else "happened", "small" if small else "big"
 
 
 def needs_llm(title: str) -> bool:
@@ -134,6 +140,21 @@ def score(event: str, stage: str, size: str, text: str) -> dict:
     return {"rating": r, "direction": d, "kind": kind} if r else dict(_ZERO)
 
 
+def _llm_may_say_big(event: str, main: str) -> bool:
+    """In practice the LLM called 14 of 150 unimportant headlines big. So the headline itself must show the deed, and price moves are left to the rules."""
+    if event.startswith(("oil_price", "usd_", "world_stocks", "us_rates")):
+        return False
+    if event.startswith("oil_war"):
+        return bool(_DEED.search(main) and re.search(r"hormuz|dầu|iran", main)) and not _RHETORIC.search(main)
+    if event.startswith("us_tariff"):
+        return bool(re.search(r"(áp|nâng|tăng|đánh|hoãn|miễn|giảm|hạ|dỡ|hủy|bỏ).{0,15}thuế", main) and re.search(_US, main)) and not _PRODUCT.search(main)
+    if event == "epidemic_or_disaster":
+        return bool(re.search(r"việt nam|cả nước|hà nội|tp hcm|toàn quốc|phong tỏa toàn", main))
+    if event == "market_upgrade":
+        return "nâng hạng" in main and "việt nam" in main and "có thể" not in main
+    return True
+
+
 def combine(title: str, summary: str, llm: dict | None) -> dict:
     """llm: {"event", "stage", "size"}, or None if it was not asked or failed. A rating of None means "not judged"."""
     t = title.lower()
@@ -146,8 +167,6 @@ def combine(title: str, summary: str, llm: dict | None) -> dict:
     if llm is None:
         return {"rating": None, "direction": 0, "kind": "none", "by": "missing"}
     out = score(llm["event"], llm["stage"], llm["size"], f"{title} {summary}")
-    if out["rating"] and llm["event"].startswith("oil_war") and _RHETORIC.search(t):
-        out["rating"] = min(out["rating"], 1)
-    if out["rating"] and llm["event"].startswith("us_tariff") and _PRODUCT.search(t):
-        out["rating"] = min(out["rating"], 1)
+    if out["rating"] > 1 and not _llm_may_say_big(llm["event"], _MAIN.sub("", t)):
+        out["rating"] = 1
     return {**out, "by": "llm"}

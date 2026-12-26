@@ -105,6 +105,8 @@ def test_two_opposite_events_in_one_headline_are_left_to_the_llm():
     "Việt Nam quan ngại về việc Mỹ áp thuế bổ sung với các nước cung cấp dầu cho Cuba",
     "LDG: 'Các dự án không bị ảnh hưởng vì Chủ tịch HĐQT bị bắt'",
     "Sức ép kinh tế có thể thúc đẩy Iran mở lại Hormuz",
+    "Ông Vance: Mỹ - Iran không đạt thỏa thuận sau 21 giờ đàm phán",
+    "Iran nêu 6 điều kiện để mở lại eo biển Hormuz",
 ])
 def test_rules_do_not_call_these_big(title):
     found = rule(title)
@@ -134,3 +136,40 @@ def test_a_us_tariff_on_one_product_is_not_a_general_tariff():
     llm = {"event": "us_tariff_eased", "stage": "happened", "size": "big"}
     assert rated("Mỹ miễn thuế với 300.000 tấn thịt bò xay nhập khẩu để ghìm bão giá", llm)[0] < 2
     assert rated("Mỹ hoãn thuế thêm 90 ngày", llm) == (3, 1)
+
+
+@pytest.mark.parametrize("title, want", [
+    ("Giá dầu thế giới tăng gần 6%, vàng giảm mạnh", (2, -1)),
+    ("Giá vàng thế giới tăng mạnh, dầu thô lao dốc", (2, 1)),
+    ("Ngân hàng Nhà nước tiếp tục tăng trần lãi suất huy động", (2, -1)),
+    ("Iran bác đề xuất ngừng bắn của Mỹ", (2, -1)),
+    ("Ông Trump tuyên bố không muốn thỏa thuận ngừng bắn với Iran", (2, -1)),
+])
+def test_rules_read_each_half_and_refused_ceasefires(title, want):
+    assert rated(title) == want
+
+
+@pytest.mark.parametrize("event, title", [
+    ("market_upgrade", "Cổ phiếu NAB lọt rổ MSCI"),
+    ("oil_war_worse", "Xuất khẩu dầu Nga thấp nhất từ đầu năm"),
+    ("world_stocks_crash", "Vốn hóa Nvidia tăng mạnh nhất lịch sử chứng khoán Mỹ"),
+    ("oil_price_up", "Xuất khẩu dầu của Mỹ cao kỷ lục"),
+    ("oil_war_worse", "Nhóm dân quân thân Iran quyết tiếp tục tấn công mục tiêu Mỹ"),
+    ("epidemic_or_disaster", "Người Việt ở Florida chuẩn bị cho 'tình huống xấu nhất' trước siêu bão Milton"),
+    ("oil_war_eases", "'Ác mộng hậu cần' khi eo biển Hormuz mở lại"),
+    ("us_tariff_new", "Bộ Công Thương đề xuất phương án ứng phó thuế quan Mỹ"),
+    ("us_rates_or_inflation_up", "Giá vàng giảm, chứng khoán Mỹ lập đỉnh mới"),
+])
+def test_the_llm_cannot_make_these_big(event, title):
+    assert combine(title, "", {"event": event, "stage": "happened", "size": "big"})["rating"] < 2
+
+
+@pytest.mark.parametrize("event, title, want", [
+    ("national_tax_up", "Thu thuế 0,2% với đất bỏ hoang từ 1/7/2027", (2, -1)),
+    ("bond_default_or_arrest", "Khởi tố ông chủ một tập đoàn bất động sản vì trái phiếu", (2, -1)),
+    ("epidemic_or_disaster", "Hà Nội giãn cách xã hội vì Covid-19", (3, -1)),
+    ("us_trade_deal", "Thủ tướng: Thuế Mỹ áp với Việt Nam sẽ thấp hơn nhiều mức 35%", (3, 1)),
+    ("oil_war_worse", "Iran bắt giữ hai tàu hàng, chặn lối vào Hormuz", (2, -1)),
+])
+def test_the_llm_can_still_raise_what_the_rules_do_not_cover(event, title, want):
+    assert rated(title, {"event": event, "stage": "happened", "size": "big"}) == want

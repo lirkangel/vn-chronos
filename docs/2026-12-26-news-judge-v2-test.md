@@ -28,3 +28,10 @@ One run. If it fails, these headlines become practice. If it passes, news still 
 
 **Weak point:** Claude wrote the rules and rates the headlines, so both share the same view of what matters. The owner's review of the ratings, and the
 price test, are the real checks.
+
+## Frozen, 2026-12-26 10:47 Vietnam time, before any test headline was drawn
+- `news_judge.py` sha256 683efb533a72525e; LLM instructions sha256 427b2c1c755674d8 (unchanged from version 1); model qwen3:4b-instruct, temperature 0.
+- Practice at this point: A-type headlines 0 of 150 false, 16 of 17 found; old headlines 0 of 175 false, 24 of 26 found. Fitted to them, so no evidence.
+- In practice the LLM first added 14 false alarms in 150 and no big story the rules had missed. It may now call a story big only for events the word
+  rules do not cover, and only if the headline shows the deed. The result will also show the word rules alone, to see whether the LLM earns its place.
+- Seeds: A 2026, B 2027. Headlines come from what the archive holds now (November 2021 on); it lacks January to October 2021.
