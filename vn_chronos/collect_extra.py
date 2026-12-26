@@ -76,7 +76,7 @@ def insiders(code: str, get) -> list[dict]:
     keep = {"TransactionMan": "who", "TransactionManPosition": "position", "RelatedMan": "related", "PlanBuyVolume": "plan_buy",
             "PlanSellVolume": "plan_sell", "RealBuyVolume": "bought", "RealSellVolume": "sold", "TyLeSoHuu": "own_pct"}
     out = []
-    for r in j.get("Data") or []:
+    for r in (j.get("Data") or {}).get("Data") or []:
         at = _when(r.get("PublishedDate"))
         out.append({"published": at.strftime("%Y-%m-%d") if at is not None else None, **{v: r.get(k) for k, v in keep.items()}})
     return out

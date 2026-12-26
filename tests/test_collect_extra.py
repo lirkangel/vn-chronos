@@ -59,3 +59,11 @@ def test_run_skips_finished_files_and_a_refusal_ends_it(tmp_path, monkeypatch):
     assert seen == ["BBB", "CCC"]
     assert json.loads((tmp_path / "finance" / "BBB.json").read_text()) == [{"x": 1}]
     assert not (tmp_path / "finance" / "CCC.json").exists()
+
+
+def test_insider_rows_are_nested_and_keep_the_publication_day():
+    ms = int(pd.Timestamp("2026-06-24", tz="Asia/Ho_Chi_Minh").timestamp() * 1000)
+    get = lambda url: {"Data": {"TotalCount": 1, "Data": [{"TransactionMan": "A", "PublishedDate": f"/Date({ms})/", "RealSellVolume": 5}]}}
+    r = ce.insiders("HPG", get)[0]
+    assert (r["published"], r["who"], r["sold"], r["bought"]) == ("2026-06-24", "A", 5, None)
+    assert ce.insiders("HPG", lambda url: {"Data": None}) == []
