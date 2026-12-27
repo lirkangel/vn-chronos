@@ -62,3 +62,25 @@ def test_headlines_hide_the_stock_and_the_year():
     assert ts.masked("HPG: Hòa Phát lãi quý 3/2024, cổ phiếu hpg tăng", "HPG") == "this stock: Hòa Phát lãi quý 3/this year, cổ phiếu this stock tăng"
     assert ts.masked("Kế hoạch 2025 và 12.024 tỷ, THPG", "HPG", 2024) == "Kế hoạch next year và 12.024 tỷ, THPG"
     assert ts.masked("Lãi 2022 so với 2023, mục tiêu 2030", "HPG", 2024) == "Lãi an earlier year so với last year, mục tiêu a later year"
+
+
+def _year(**last):
+    rows = [{"year": 2023, "quarter": q, "NetIncome": 5.0, "LNSTTNDN": 6.0, "TotalOwnerCapital": 50.0} for q in (1, 2, 3, 4)]
+    rows[-1].update(last)
+    return ts.results({"AAA": rows}, DAYS)["fi_roe"]["AAA"][pd.Timestamp("2024-03-01")]
+
+
+def test_a_profit_of_zero_falls_back_to_the_after_tax_figure():
+    assert _year(NetIncome=0) == (5 + 5 + 5 + 6) / 50
+    assert np.isnan(_year(NetIncome=0, LNSTTNDN=0))
+
+
+def test_a_quarter_with_more_profit_or_loss_than_capital_is_missing():
+    assert np.isnan(_year(NetIncome=-60.0))
+    assert _year(NetIncome=-40.0) == (5 + 5 + 5 - 40) / 50
+
+
+def test_a_headline_is_shown_once():
+    t = pd.DataFrame({"sym": ["AAA"] * 3, "day": pd.Timestamp("2024-05-10"), "y": [1.0, 2.0, 3.0], "ret20": 0.0, "w": 1.0})
+    news = {"AAA": [{"at": f"2024-05-0{i}T08:00+07:00", "t": h} for i, h in ((7, "Lãi lớn"), (8, "Lãi lớn "), (9, "Chia cổ tức"))]}
+    assert ts.questions(t, news, ["ret20"])[0]["question"].count("Lãi lớn") == 1

@@ -62,12 +62,18 @@ def _day(text: str) -> str:
 
 def finance(code: str, get) -> list[dict]:
     q = pd.Timestamp(END).to_period("Q") - 1
+
+    def ask(kind: int) -> list[dict]:
+        for n in range(60, 0, -4):  # one broken old quarter empties the whole answer, so ask for fewer until it is left out
+            j = get(f"{BASE}FinanceReport.ashx?Type={kind}&Symbol={code}&TotalRow={n}&EndDate={q.quarter}-{q.year}&ReportType=Q&Sort=DESC")
+            if (j.get("Data") or {}).get("Value"):
+                return j["Data"]["Value"]
+        return []
+
     out: dict[tuple[int, int], dict] = {}
-    for kind in (1, 2):
-        j = get(f"{BASE}FinanceReport.ashx?Type={kind}&Symbol={code}&TotalRow=60&EndDate={q.quarter}-{q.year}&ReportType=Q&Sort=DESC")
-        for r in (j.get("Data") or {}).get("Value") or []:
-            row = out.setdefault((r["Year"], r["Quater"]), {"year": r["Year"], "quarter": r["Quater"]})
-            row.update({v["Code"]: v["Value"] for v in r["Value"]})
+    for r in ask(1) + ask(2):
+        row = out.setdefault((r["Year"], r["Quater"]), {"year": r["Year"], "quarter": r["Quater"]})
+        row.update({v["Code"]: v["Value"] for v in r["Value"]})
     return [out[k] for k in sorted(out)]
 
 

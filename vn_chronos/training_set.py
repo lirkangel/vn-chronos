@@ -42,11 +42,13 @@ def results(finance: dict[str, list[dict]], days: pd.DatetimeIndex) -> dict[str,
             continue
         d = pd.DataFrame(rows)
         d.index = pd.PeriodIndex.from_fields(year=d["year"], quarter=d["quarter"], freq="Q")
-        d = d.reindex(columns=["NetIncome", "TotalOwnerCapital", "VonQui"]).astype(float)
+        d = d.reindex(columns=["NetIncome", "LNSTTNDN", "TotalOwnerCapital", "VonQui"]).astype(float)
         d = d.reindex(pd.period_range(d.index.min(), d.index.max(), freq="Q"))
         own = d["TotalOwnerCapital"].fillna(d["VonQui"]).where(lambda x: x > 0)
+        profit = d["NetIncome"].where(d["NetIncome"] != 0, d["LNSTTNDN"])  # CafeF writes 0 for some unknown profits
+        profit = profit.where((profit != 0) & (profit.abs() <= own))
         known = d.index.end_time.normalize() + pd.Timedelta(days=KNOWN_AFTER)
-        for out, value in ((roe, d["NetIncome"].rolling(4).sum() / own), (growth, (d["NetIncome"] - d["NetIncome"].shift(4)) / own)):
+        for out, value in ((roe, profit.rolling(4).sum() / own), (growth, (profit - profit.shift(4)) / own)):
             v = pd.Series(value.to_numpy(), known)
             out[code] = v.reindex(v.index.union(days)).ffill(limit=100).reindex(days)
     return {"fi_roe": pd.DataFrame(roe, days), "fi_growth": pd.DataFrame(growth, days)}
@@ -124,8 +126,9 @@ def questions(t: pd.DataFrame, news: dict[str, list[dict]], cols: list[str]) -> 
     for i, r in t.iterrows():
         facts = [f"- {NAMES[c]}: {WORDS[min(4, int((r[c] + 0.5) * 5 - 1e-9))]}" for c in cols if pd.notna(r[c])]
         first, last = str((r["day"] - pd.Timedelta(days=13)).date()), str(r["day"].date())
-        seen = sorted((a for a in news.get(r["sym"], []) if first <= a["at"][:10] <= last), key=lambda a: a["at"], reverse=True)[:5]
-        heads = [f"- {masked(a['t'] or '', r['sym'], r['day'].year)}" for a in seen] or ["- none"]
+        seen = sorted((a for a in news.get(r["sym"], []) if first <= a["at"][:10] <= last), key=lambda a: a["at"], reverse=True)
+        titles = list(dict.fromkeys(masked((a["t"] or "").strip(), r["sym"], r["day"].year) for a in seen))[:5]
+        heads = [f"- {x}" for x in titles] or ["- none"]
         q = "\n".join(["A Vietnamese stock compared with the 100 most traded ones:", *facts, "News of the last two weeks:", *heads,
                        "Over the next month, will it do better, middle or worse than the others?"])
         out.append({"sym": r["sym"], "day": last, "weight": round(float(r["w"]), 4), "question": q,

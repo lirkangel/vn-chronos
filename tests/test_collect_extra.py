@@ -67,3 +67,16 @@ def test_insider_rows_are_nested_and_keep_the_publication_day():
     r = ce.insiders("HPG", get)[0]
     assert (r["published"], r["who"], r["sold"], r["bought"]) == ("2026-06-24", "A", 5, None)
     assert ce.insiders("HPG", lambda url: {"Data": None}) == []
+
+
+def test_finance_asks_for_fewer_quarters_when_the_oldest_are_broken():
+    def get(url):
+        n = int(url.split("TotalRow=")[1].split("&")[0])
+        if n > 46:  # says 48, but gives nothing at all when the two oldest are included
+            return {"Data": {"Count": 48, "Value": []}}
+        code = "NetIncome" if "Type=1" in url else "VonQui"
+        return {"Data": {"Count": 48, "Value": [{"Year": 2026 - i // 4, "Quater": 4 - i % 4, "Value": [{"Code": code, "Value": 7}]} for i in range(n)]}}
+
+    rows = ce.finance("TCB", get)
+    assert len(rows) == 44 and rows[-1] == {"year": 2026, "quarter": 4, "NetIncome": 7, "VonQui": 7}
+    assert ce.finance("XXX", lambda url: {"Data": None}) == []

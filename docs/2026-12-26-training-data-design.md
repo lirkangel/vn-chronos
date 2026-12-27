@@ -66,3 +66,13 @@ One JSON line per stock and week: a question in plain words (each value as very 
 - Foreign ownership outside 0-100% (518 rows) is treated as missing.
 - Hanoi stocks have no trades on 24 and 25 December: they move to HOSE and trade there from 28 December, with a 7% daily limit. Run `clean_data refresh` after that.
 - Criteria on real data: price and foreign pass 1 to 5. The other kinds are still being collected.
+
+## Data corrections made before the usefulness test (2026-12-27)
+
+Found by checking the finished download, before any result was seen:
+
+- TCB, HDB and BVB had no company results: one broken old quarter empties CafeF's whole answer. The collector now asks for fewer quarters until it gets one. All 258 stocks have results.
+- A quarterly profit of exactly 0 (20 of 10,200 quarters) means "unknown"; the after-tax figure is used instead, otherwise the quarter is missing.
+- A quarter with a profit or loss larger than the company's capital is treated as missing.
+- The same headline is shown only once in a question.
+- Orders: days without figures are missing, not zero. Order volume was below the traded volume on 5 of 148,956 checked days.
