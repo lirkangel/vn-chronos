@@ -84,3 +84,8 @@ def test_a_headline_is_shown_once():
     t = pd.DataFrame({"sym": ["AAA"] * 3, "day": pd.Timestamp("2024-05-10"), "y": [1.0, 2.0, 3.0], "ret20": 0.0, "w": 1.0})
     news = {"AAA": [{"at": f"2024-05-0{i}T08:00+07:00", "t": h} for i, h in ((7, "Lãi lớn"), (8, "Lãi lớn "), (9, "Chia cổ tức"))]}
     assert ts.questions(t, news, ["ret20"])[0]["question"].count("Lãi lớn") == 1
+
+
+def test_a_year_in_a_date_with_dots_is_hidden_too():
+    assert ts.masked("Biến động quý 4.2017, chốt ngày 25.4.2025 (6T.2024)", "HPG", 2024) == "Biến động quý 4.an earlier year, chốt ngày 25.4.next year (6T.this year)"
+    assert ts.masked("Lãi 2025,5 tỷ, vốn 1.202.024 và 12.024 tỷ", "HPG", 2024) == "Lãi 2025,5 tỷ, vốn 1.202.024 và 12.024 tỷ"

@@ -76,3 +76,29 @@ Found by checking the finished download, before any result was seen:
 - A quarter with a profit or loss larger than the company's capital is treated as missing.
 - The same headline is shown only once in a question.
 - Orders: days without figures are missing, not zero. Order volume was below the traded volume on 5 of 148,956 checked days.
+- Years in dates written with dots (quý 4.2017) are hidden too. Found after the usefulness test; it touches only the question text, not the numbers in that test.
+
+## Results (2026-12-27, usefulness test run once)
+
+All six kinds pass criteria 1 to 5, for 258 stocks. Gain in weekly IC over price alone, 259 weeks of 2021-2025, with the 99.5% range:
+
+| Kind | 5 sessions | 21 sessions | Pass |
+|---|---|---|---|
+| orders | +0.021 (0.003 to 0.038) | +0.023 (0.000 to 0.046) | yes, both |
+| foreign | +0.000 (-0.007 to 0.007) | -0.003 (-0.012 to 0.007) | no |
+| results | -0.001 (-0.005 to 0.002) | -0.005 (-0.012 to 0.001) | no |
+| insiders | -0.000 (-0.003 to 0.002) | -0.002 (-0.005 to 0.001) | no |
+| news (number of articles) | +0.002 (-0.002 to 0.005) | -0.000 (-0.002 to 0.002) | no |
+
+IC with orders: 0.029 (5 sessions, price alone 0.009) and 0.042 (21 sessions, price alone 0.018).
+Weights per stock: none of the 23 values differs between stocks more than chance, so all stocks share one set of weights.
+
+Checks made after the result; they explain it and change nothing:
+- Orders are a day old when used and the purchase is at the next open, so nothing is known too early.
+- Without stocks stuck at their limit (1.2% of rows): still passes on both horizons. With orders one more day old: passes for 5 sessions, just misses for 21 (-0.0002).
+- Gain per year: 5 sessions positive in 4 of 5 years (not 2021); 21 sessions in all 5.
+- Most of it comes from the size of an average buy order against an average sell order (simple IC 0.065 on 21 sessions).
+- **No profit shown:** ten best stocks minus the group after costs, +0.01% per week (-0.26% to +0.32%) and +0.08% per 21 sessions (-0.76% to +0.96%).
+- **2026 does not confirm it:** gain +0.004 and +0.002, ranges across 0. Price alone was unusually good that year (0.066 and 0.112).
+
+Training files: 31,458 lines for training (2018-2024), 4,693 to check (2025), 4,495 final (2026); no repeated line, own stock code never visible, each week the same total weight. 55 training lines still show a year.

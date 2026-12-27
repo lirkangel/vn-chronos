@@ -117,7 +117,7 @@ def masked(title: str, code: str, year: int = 2024) -> str:
         return names.get(gap, "an earlier year" if gap < 0 else "a later year")
 
     title = re.sub(rf"(?<!\w){code}(?!\w)", "this stock", title, flags=re.IGNORECASE)
-    return re.sub(r"(?<![\d.,])20[0-3]\d(?![\d]|[.,]\d)", when, title)
+    return re.sub(r"(?<!\d)20[0-3]\d(?!\d|[.,]\d)", when, title)
 
 
 def questions(t: pd.DataFrame, news: dict[str, list[dict]], cols: list[str]) -> list[dict]:
@@ -257,8 +257,10 @@ def main(step: str) -> None:
         counts[part] = {"lines": len(lines), "stocks": g["sym"].nunique(), **pd.Series([x["answer"] for x in lines]).value_counts().to_dict()}
         with gzip.open(os.path.join(SET_DIR, f"{part}.jsonl.gz"), "wt", encoding="utf-8") as out:
             out.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in lines)
+    with open(os.path.join(SET_DIR, "usefulness.json")) as done:  # the test comes before the files
+        useful = {h: [k for k, v in g.items() if isinstance(v, dict) and v["pass"]] for h, g in json.load(done)["gain"].items()}
     with open(os.path.join(SET_DIR, "about.json"), "w") as out:
-        json.dump({"criteria": passed, "kinds": use, "parts": counts}, out, indent=1, default=int)
+        json.dump({"criteria": passed, "kinds": use, "useful": useful, "parts": counts}, out, indent=1, default=int)
     print(json.dumps({"kinds": use, "parts": counts}, indent=1, default=int))
 
 
